@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -12,7 +12,22 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Search,
@@ -25,62 +40,40 @@ import {
   CheckCircle,
   Clock,
   AlertCircle,
+  Plus,
 } from "lucide-react";
-
-const invoicesData = [
-  {
-    id: "INV001",
-    patient: "Alice Thompson",
-    service: "Cardiac Consultation",
-    amount: 350.0,
-    date: "Dec 15, 2024",
-    dueDate: "Dec 30, 2024",
-    status: "Paid",
-  },
-  {
-    id: "INV002",
-    patient: "James Wilson",
-    service: "Lab Tests + Follow-up",
-    amount: 520.0,
-    date: "Dec 14, 2024",
-    dueDate: "Dec 29, 2024",
-    status: "Pending",
-  },
-  {
-    id: "INV003",
-    patient: "Sophie Brown",
-    service: "General Check-up",
-    amount: 150.0,
-    date: "Dec 13, 2024",
-    dueDate: "Dec 28, 2024",
-    status: "Paid",
-  },
-  {
-    id: "INV004",
-    patient: "Michael Lee",
-    service: "Emergency Care + X-Ray",
-    amount: 890.0,
-    date: "Dec 12, 2024",
-    dueDate: "Dec 27, 2024",
-    status: "Overdue",
-  },
-  {
-    id: "INV005",
-    patient: "Emma Davis",
-    service: "Pediatric Consultation",
-    amount: 200.0,
-    date: "Dec 11, 2024",
-    dueDate: "Dec 26, 2024",
-    status: "Paid",
-  },
-];
+import { dataService, Invoice, Appointment, Patient } from "@/services/dataService";
+import { useToast } from "@/hooks/use-toast";
+import { format } from "date-fns";
 
 const Billing = () => {
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [formData, setFormData] = useState({
+    patientId: "",
+    appointmentId: "",
+    service: "",
+    amount: "",
+    status: "Pending" as "Paid" | "Pending" | "Overdue",
+  });
+  const { toast } = useToast();
 
-  const filteredInvoices = invoicesData.filter(
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const loadData = () => {
+    setInvoices(dataService.getInvoices());
+    setAppointments(dataService.getAppointments().filter(a => a.status === "Completed"));
+    setPatients(dataService.getPatients());
+  };
+
+  const filteredInvoices = invoices.filter(
     (invoice) =>
-      invoice.patient.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      invoice.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       invoice.id.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
@@ -110,11 +103,102 @@ const Billing = () => {
     }
   };
 
-  const totalRevenue = invoicesData.reduce((sum, inv) => sum + inv.amount, 0);
-  const paidAmount = invoicesData
+  const handleCreateFromAppointment = (appointmentId: string) => {
+    const appointment = appointments.find(a => a.id === appointmentId);
+    if (appointment) {
+      setFormData({
+        ...formData,
+        appointmentId: appointment.id,
+        patientId: appointment.patientId,
+        service: `${appointment.type} - ${appointment.doctorName}`,
+      });
+    }
+  };
+
+  const handleSubmit = () => {
+    if (!formData.patientId || !formData.service || !formData.amount) {
+      toast({
+        title: "Validation Error",
+        description: "Please fill in all required fields",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    try {
+      const patient = patients.find(p => p.id === formData.patientId);
+      if (!patient) {
+        toast({
+          title: "Error",
+          description: "Patient not found",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (formData.appointmentId) {
+        // Generate invoice from appointment
+        dataService.generateInvoiceFromAppointment(
+          formData.appointmentId,
+          formData.service,
+          parseFloat(formData.amount)
+        );
+      } else {
+        // Create manual invoice
+        const dueDate = new Date();
+        dueDate.setDate(dueDate.getDate() + 15);
+
+        dataService.addInvoice({
+          patientId: formData.patientId,
+          patientName: patient.name,
+          appointmentId: formData.appointmentId || undefined,
+          service: formData.service,
+          amount: parseFloat(formData.amount),
+          date: new Date().toISOString().split('T')[0],
+          dueDate: dueDate.toISOString().split('T')[0],
+          status: formData.status,
+          items: [{ description: formData.service, quantity: 1, price: parseFloat(formData.amount) }],
+        });
+      }
+
+      toast({
+        title: "Success",
+        description: "Invoice created successfully",
+      });
+      loadData();
+      setIsDialogOpen(false);
+      setFormData({
+        patientId: "",
+        appointmentId: "",
+        service: "",
+        amount: "",
+        status: "Pending",
+      });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to create invoice",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleMarkPaid = (invoiceId: string) => {
+    const updated = dataService.updateInvoice(invoiceId, { status: "Paid" });
+    if (updated) {
+      toast({
+        title: "Success",
+        description: "Invoice marked as paid",
+      });
+      loadData();
+    }
+  };
+
+  const totalRevenue = invoices.reduce((sum, inv) => sum + inv.amount, 0);
+  const paidAmount = invoices
     .filter((inv) => inv.status === "Paid")
     .reduce((sum, inv) => sum + inv.amount, 0);
-  const pendingAmount = invoicesData
+  const pendingAmount = invoices
     .filter((inv) => inv.status === "Pending")
     .reduce((sum, inv) => sum + inv.amount, 0);
 
@@ -201,10 +285,102 @@ const Billing = () => {
             <Download className="w-4 h-4" />
             Export
           </Button>
-          <Button className="gap-2">
-            <Receipt className="w-4 h-4" />
-            Create Invoice
-          </Button>
+          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+            <DialogTrigger asChild>
+              <Button className="gap-2">
+                <Plus className="w-4 h-4" />
+                Create Invoice
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Create New Invoice</DialogTitle>
+              </DialogHeader>
+              <div className="grid gap-4 py-4">
+                <div className="space-y-2">
+                  <Label htmlFor="appointment">Appointment (Optional)</Label>
+                  <Select
+                    value={formData.appointmentId}
+                    onValueChange={(value) => {
+                      handleCreateFromAppointment(value);
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select completed appointment" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {appointments.map((appointment) => (
+                        <SelectItem key={appointment.id} value={appointment.id}>
+                          {appointment.patientName} - {appointment.type} ({format(new Date(appointment.date), "MMM dd, yyyy")})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="patient">Patient *</Label>
+                  <Select
+                    value={formData.patientId}
+                    onValueChange={(value) => setFormData({ ...formData, patientId: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select patient" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {patients.map((patient) => (
+                        <SelectItem key={patient.id} value={patient.id}>
+                          {patient.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="service">Service *</Label>
+                  <Input
+                    id="service"
+                    placeholder="e.g., Cardiac Consultation"
+                    value={formData.service}
+                    onChange={(e) => setFormData({ ...formData, service: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="amount">Amount ($) *</Label>
+                  <Input
+                    id="amount"
+                    type="number"
+                    placeholder="350.00"
+                    value={formData.amount}
+                    onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="status">Status</Label>
+                  <Select
+                    value={formData.status}
+                    onValueChange={(value: "Paid" | "Pending" | "Overdue") =>
+                      setFormData({ ...formData, status: value })
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Pending">Pending</SelectItem>
+                      <SelectItem value="Paid">Paid</SelectItem>
+                      <SelectItem value="Overdue">Overdue</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button onClick={handleSubmit}>Create Invoice</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
 
@@ -232,70 +408,240 @@ const Billing = () => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredInvoices.map((invoice, index) => (
-                <TableRow
-                  key={invoice.id}
-                  className="animate-slide-up"
-                  style={{ animationDelay: `${index * 30}ms` }}
-                >
-                  <TableCell className="font-mono text-sm">{invoice.id}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <Avatar className="w-8 h-8">
-                        <AvatarFallback className="bg-primary/10 text-primary text-xs">
-                          {invoice.patient
-                            .split(" ")
-                            .map((n) => n[0])
-                            .join("")}
-                        </AvatarFallback>
-                      </Avatar>
-                      <span className="font-medium">{invoice.patient}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell text-muted-foreground">
-                    {invoice.service}
-                  </TableCell>
-                  <TableCell className="font-semibold">
-                    ${invoice.amount.toFixed(2)}
-                  </TableCell>
-                  <TableCell className="hidden lg:table-cell text-muted-foreground">
-                    {invoice.date}
-                  </TableCell>
-                  <TableCell className="hidden lg:table-cell text-muted-foreground">
-                    {invoice.dueDate}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      {getStatusIcon(invoice.status)}
-                      <span className={getStatusStyle(invoice.status)}>
-                        {invoice.status}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="icon" className="w-8 h-8">
-                        <Eye className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="w-8 h-8">
-                        <Download className="w-4 h-4" />
-                      </Button>
-                    </div>
+              {filteredInvoices.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
+                    No invoices found
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : (
+                filteredInvoices.map((invoice, index) => (
+                  <TableRow
+                    key={invoice.id}
+                    className="animate-slide-up"
+                    style={{ animationDelay: `${index * 30}ms` }}
+                  >
+                    <TableCell className="font-mono text-sm">{invoice.id}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <Avatar className="w-8 h-8">
+                          <AvatarFallback className="bg-primary/10 text-primary text-xs">
+                            {invoice.patientName
+                              .split(" ")
+                              .map((n) => n[0])
+                              .join("")}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="font-medium">{invoice.patientName}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-muted-foreground">
+                      {invoice.service}
+                    </TableCell>
+                    <TableCell className="font-semibold">
+                      ${invoice.amount.toFixed(2)}
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell text-muted-foreground">
+                      {format(new Date(invoice.date), "MMM dd, yyyy")}
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell text-muted-foreground">
+                      {format(new Date(invoice.dueDate), "MMM dd, yyyy")}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        {getStatusIcon(invoice.status)}
+                        <span className={getStatusStyle(invoice.status)}>
+                          {invoice.status}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="w-8 h-8"
+                          onClick={() => handleMarkPaid(invoice.id)}
+                          disabled={invoice.status === "Paid"}
+                        >
+                          <CheckCircle className="w-4 h-4" />
+                        </Button>
+                        <Button variant="ghost" size="icon" className="w-8 h-8">
+                          <Download className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
         </TabsContent>
 
         <TabsContent value="paid">
-          <p className="text-muted-foreground text-center py-8">Paid invoices view</p>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Invoice ID</TableHead>
+                <TableHead>Patient</TableHead>
+                <TableHead className="hidden md:table-cell">Service</TableHead>
+                <TableHead>Amount</TableHead>
+                <TableHead className="hidden lg:table-cell">Date</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredInvoices.filter(i => i.status === "Paid").length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                    No paid invoices
+                  </TableCell>
+                </TableRow>
+              ) : (
+                filteredInvoices.filter(i => i.status === "Paid").map((invoice, index) => (
+                  <TableRow key={invoice.id} className="animate-slide-up" style={{ animationDelay: `${index * 30}ms` }}>
+                    <TableCell className="font-mono text-sm">{invoice.id}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <Avatar className="w-8 h-8">
+                          <AvatarFallback className="bg-primary/10 text-primary text-xs">
+                            {invoice.patientName.split(" ").map((n) => n[0]).join("")}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="font-medium">{invoice.patientName}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-muted-foreground">{invoice.service}</TableCell>
+                    <TableCell className="font-semibold">${invoice.amount.toFixed(2)}</TableCell>
+                    <TableCell className="hidden lg:table-cell text-muted-foreground">
+                      {format(new Date(invoice.date), "MMM dd, yyyy")}
+                    </TableCell>
+                    <TableCell>
+                      <span className={getStatusStyle(invoice.status)}>{invoice.status}</span>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
         </TabsContent>
+
         <TabsContent value="pending">
-          <p className="text-muted-foreground text-center py-8">Pending invoices view</p>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Invoice ID</TableHead>
+                <TableHead>Patient</TableHead>
+                <TableHead className="hidden md:table-cell">Service</TableHead>
+                <TableHead>Amount</TableHead>
+                <TableHead className="hidden lg:table-cell">Due Date</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredInvoices.filter(i => i.status === "Pending").length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                    No pending invoices
+                  </TableCell>
+                </TableRow>
+              ) : (
+                filteredInvoices.filter(i => i.status === "Pending").map((invoice, index) => (
+                  <TableRow key={invoice.id} className="animate-slide-up" style={{ animationDelay: `${index * 30}ms` }}>
+                    <TableCell className="font-mono text-sm">{invoice.id}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <Avatar className="w-8 h-8">
+                          <AvatarFallback className="bg-primary/10 text-primary text-xs">
+                            {invoice.patientName.split(" ").map((n) => n[0]).join("")}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="font-medium">{invoice.patientName}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-muted-foreground">{invoice.service}</TableCell>
+                    <TableCell className="font-semibold">${invoice.amount.toFixed(2)}</TableCell>
+                    <TableCell className="hidden lg:table-cell text-muted-foreground">
+                      {format(new Date(invoice.dueDate), "MMM dd, yyyy")}
+                    </TableCell>
+                    <TableCell>
+                      <span className={getStatusStyle(invoice.status)}>{invoice.status}</span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="w-8 h-8"
+                        onClick={() => handleMarkPaid(invoice.id)}
+                      >
+                        <CheckCircle className="w-4 h-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
         </TabsContent>
+
         <TabsContent value="overdue">
-          <p className="text-muted-foreground text-center py-8">Overdue invoices view</p>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Invoice ID</TableHead>
+                <TableHead>Patient</TableHead>
+                <TableHead className="hidden md:table-cell">Service</TableHead>
+                <TableHead>Amount</TableHead>
+                <TableHead className="hidden lg:table-cell">Due Date</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredInvoices.filter(i => i.status === "Overdue").length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                    No overdue invoices
+                  </TableCell>
+                </TableRow>
+              ) : (
+                filteredInvoices.filter(i => i.status === "Overdue").map((invoice, index) => (
+                  <TableRow key={invoice.id} className="animate-slide-up" style={{ animationDelay: `${index * 30}ms` }}>
+                    <TableCell className="font-mono text-sm">{invoice.id}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <Avatar className="w-8 h-8">
+                          <AvatarFallback className="bg-primary/10 text-primary text-xs">
+                            {invoice.patientName.split(" ").map((n) => n[0]).join("")}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="font-medium">{invoice.patientName}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-muted-foreground">{invoice.service}</TableCell>
+                    <TableCell className="font-semibold">${invoice.amount.toFixed(2)}</TableCell>
+                    <TableCell className="hidden lg:table-cell text-muted-foreground">
+                      {format(new Date(invoice.dueDate), "MMM dd, yyyy")}
+                    </TableCell>
+                    <TableCell>
+                      <span className={getStatusStyle(invoice.status)}>{invoice.status}</span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="w-8 h-8"
+                        onClick={() => handleMarkPaid(invoice.id)}
+                      >
+                        <CheckCircle className="w-4 h-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
         </TabsContent>
       </Tabs>
     </AppLayout>

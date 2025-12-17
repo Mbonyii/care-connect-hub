@@ -1,4 +1,4 @@
-import { Bell, Search, User } from "lucide-react";
+import { Bell, Search, User, LogOut } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { useAuth } from "@/contexts/AuthContext";
+import { useNavigate } from "react-router-dom";
 
 interface AppHeaderProps {
   title: string;
@@ -18,6 +20,27 @@ interface AppHeaderProps {
 }
 
 export function AppHeader({ title, subtitle }: AppHeaderProps) {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    logout();
+    navigate("/login");
+  };
+
+  const getRoleDisplay = (role: string) => {
+    switch (role) {
+      case 'admin': return 'Administrator';
+      case 'doctor': return 'Doctor';
+      case 'patient': return 'Patient';
+      default: return 'User';
+    }
+  };
+
+  const getInitials = (name: string) => {
+    return name.split(' ').map(n => n[0]).join('').toUpperCase();
+  };
+
   return (
     <header className="bg-card border-b border-border px-6 py-4">
       <div className="flex items-center justify-between">
@@ -55,12 +78,12 @@ export function AppHeader({ title, subtitle }: AppHeaderProps) {
                 <Avatar className="w-9 h-9">
                   <AvatarImage src="" />
                   <AvatarFallback className="bg-primary text-primary-foreground text-sm">
-                    AD
+                    {user ? getInitials(user.name) : 'U'}
                   </AvatarFallback>
                 </Avatar>
                 <div className="text-left hidden md:block">
-                  <p className="text-sm font-medium text-foreground">Admin User</p>
-                  <p className="text-xs text-muted-foreground">Administrator</p>
+                  <p className="text-sm font-medium text-foreground">{user?.name || 'User'}</p>
+                  <p className="text-xs text-muted-foreground">{user ? getRoleDisplay(user.role) : 'Role'}</p>
                 </div>
               </Button>
             </DropdownMenuTrigger>
@@ -73,7 +96,8 @@ export function AppHeader({ title, subtitle }: AppHeaderProps) {
               </DropdownMenuItem>
               <DropdownMenuItem>Settings</DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-destructive">
+              <DropdownMenuItem className="text-destructive" onClick={handleLogout}>
+                <LogOut className="w-4 h-4 mr-2" />
                 Log out
               </DropdownMenuItem>
             </DropdownMenuContent>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,98 +18,73 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Search, FileText, Download, Eye, Pill, TestTube, Stethoscope } from "lucide-react";
-
-const recordsData = [
-  {
-    id: "R001",
-    patient: "Alice Thompson",
-    recordType: "Diagnosis",
-    doctor: "Dr. Sarah Wilson",
-    date: "Dec 15, 2024",
-    diagnosis: "Type 2 Diabetes",
-    status: "Active",
-  },
-  {
-    id: "R002",
-    patient: "James Wilson",
-    recordType: "Lab Result",
-    doctor: "Dr. Michael Chen",
-    date: "Dec 14, 2024",
-    diagnosis: "Blood Work",
-    status: "Completed",
-  },
-  {
-    id: "R003",
-    patient: "Sophie Brown",
-    recordType: "Prescription",
-    doctor: "Dr. Sarah Wilson",
-    date: "Dec 13, 2024",
-    diagnosis: "Hypertension Medication",
-    status: "Active",
-  },
-  {
-    id: "R004",
-    patient: "Michael Lee",
-    recordType: "Diagnosis",
-    doctor: "Dr. James Brown",
-    date: "Dec 12, 2024",
-    diagnosis: "Cardiac Arrhythmia",
-    status: "Active",
-  },
-  {
-    id: "R005",
-    patient: "Emma Davis",
-    recordType: "Lab Result",
-    doctor: "Dr. Emily Davis",
-    date: "Dec 11, 2024",
-    diagnosis: "X-Ray Results",
-    status: "Completed",
-  },
-];
-
-const prescriptionsData = [
-  {
-    id: "PR001",
-    patient: "Alice Thompson",
-    medication: "Metformin 500mg",
-    dosage: "2x daily",
-    doctor: "Dr. Sarah Wilson",
-    startDate: "Dec 15, 2024",
-    endDate: "Mar 15, 2025",
-    status: "Active",
-  },
-  {
-    id: "PR002",
-    patient: "Sophie Brown",
-    medication: "Lisinopril 10mg",
-    dosage: "1x daily",
-    doctor: "Dr. Sarah Wilson",
-    startDate: "Dec 13, 2024",
-    endDate: "Jun 13, 2025",
-    status: "Active",
-  },
-  {
-    id: "PR003",
-    patient: "Michael Lee",
-    medication: "Aspirin 81mg",
-    dosage: "1x daily",
-    doctor: "Dr. James Brown",
-    startDate: "Dec 12, 2024",
-    endDate: "Dec 12, 2025",
-    status: "Active",
-  },
-];
+import { Textarea } from "@/components/ui/textarea";
+import { Search, FileText, Download, Eye, Pill, TestTube, Stethoscope, Plus, Edit, Trash2 } from "lucide-react";
+import { dataService, MedicalRecord, Patient, Doctor } from "@/services/dataService";
+import { useToast } from "@/hooks/use-toast";
+import { format } from "date-fns";
 
 const MedicalRecords = () => {
+  const [records, setRecords] = useState<MedicalRecord[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [selectedRecord, setSelectedRecord] = useState<MedicalRecord | null>(null);
+  const [editingRecord, setEditingRecord] = useState<MedicalRecord | null>(null);
+  const [formData, setFormData] = useState({
+    patientId: "",
+    doctorId: "",
+    recordType: "Diagnosis" as "Diagnosis" | "Prescription" | "Lab Result",
+    diagnosis: "",
+    medication: "",
+    dosage: "",
+    labResults: "",
+    notes: "",
+    startDate: "",
+    endDate: "",
+    status: "Active" as "Active" | "Completed" | "Archived",
+    date: new Date().toISOString().split('T')[0],
+  });
+  const { toast } = useToast();
 
-  const filteredRecords = recordsData.filter(
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const loadData = () => {
+    setRecords(dataService.getRecords());
+    setPatients(dataService.getPatients());
+    setDoctors(dataService.getDoctors());
+  };
+
+  const filteredRecords = records.filter(
     (record) =>
-      record.patient.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      record.diagnosis.toLowerCase().includes(searchTerm.toLowerCase())
+      record.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (record.diagnosis && record.diagnosis.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (record.medication && record.medication.toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
   const getRecordIcon = (type: string) => {
@@ -125,6 +100,169 @@ const MedicalRecords = () => {
     }
   };
 
+  const handleAdd = () => {
+    setEditingRecord(null);
+    setFormData({
+      patientId: "",
+      doctorId: "",
+      recordType: "Diagnosis",
+      diagnosis: "",
+      medication: "",
+      dosage: "",
+      labResults: "",
+      notes: "",
+      startDate: "",
+      endDate: "",
+      status: "Active",
+      date: new Date().toISOString().split('T')[0],
+    });
+    setIsDialogOpen(true);
+  };
+
+  const handleEdit = (record: MedicalRecord) => {
+    setEditingRecord(record);
+    setFormData({
+      patientId: record.patientId,
+      doctorId: record.doctorId,
+      recordType: record.recordType,
+      diagnosis: record.diagnosis || "",
+      medication: record.medication || "",
+      dosage: record.dosage || "",
+      labResults: record.labResults || "",
+      notes: record.notes || "",
+      startDate: record.startDate || "",
+      endDate: record.endDate || "",
+      status: record.status,
+      date: record.date,
+    });
+    setIsDialogOpen(true);
+  };
+
+  const handleDelete = (record: MedicalRecord) => {
+    setSelectedRecord(record);
+    setIsDeleteDialogOpen(true);
+  };
+
+  const confirmDelete = () => {
+    if (selectedRecord) {
+      const success = dataService.deleteRecord(selectedRecord.id);
+      if (success) {
+        toast({
+          title: "Success",
+          description: "Medical record deleted successfully",
+        });
+        loadData();
+      } else {
+        toast({
+          title: "Error",
+          description: "Failed to delete record",
+          variant: "destructive",
+        });
+      }
+      setIsDeleteDialogOpen(false);
+      setSelectedRecord(null);
+    }
+  };
+
+  const handleSubmit = () => {
+    if (!formData.patientId || !formData.doctorId) {
+      toast({
+        title: "Validation Error",
+        description: "Please select patient and doctor",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (formData.recordType === "Diagnosis" && !formData.diagnosis) {
+      toast({
+        title: "Validation Error",
+        description: "Please enter diagnosis",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (formData.recordType === "Prescription" && (!formData.medication || !formData.dosage)) {
+      toast({
+        title: "Validation Error",
+        description: "Please enter medication and dosage",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (formData.recordType === "Lab Result" && !formData.labResults) {
+      toast({
+        title: "Validation Error",
+        description: "Please enter lab results",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    try {
+      const patient = patients.find(p => p.id === formData.patientId);
+      const doctor = doctors.find(d => d.id === formData.doctorId);
+      
+      if (!patient || !doctor) {
+        toast({
+          title: "Error",
+          description: "Patient or doctor not found",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      const recordData: Omit<MedicalRecord, 'id' | 'createdAt'> = {
+        patientId: formData.patientId,
+        patientName: patient.name,
+        doctorId: formData.doctorId,
+        doctorName: doctor.name,
+        recordType: formData.recordType,
+        date: formData.date,
+        status: formData.status,
+        diagnosis: formData.diagnosis || undefined,
+        medication: formData.medication || undefined,
+        dosage: formData.dosage || undefined,
+        labResults: formData.labResults || undefined,
+        notes: formData.notes || undefined,
+        startDate: formData.startDate || undefined,
+        endDate: formData.endDate || undefined,
+      };
+
+      if (editingRecord) {
+        const updated = dataService.updateRecord(editingRecord.id, recordData);
+        if (updated) {
+          toast({
+            title: "Success",
+            description: "Medical record updated successfully",
+          });
+          loadData();
+        }
+      } else {
+        dataService.addRecord(recordData);
+        toast({
+          title: "Success",
+          description: "Medical record added successfully",
+        });
+        loadData();
+      }
+      setIsDialogOpen(false);
+      setEditingRecord(null);
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to save record",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const diagnoses = records.filter(r => r.recordType === "Diagnosis");
+  const prescriptions = records.filter(r => r.recordType === "Prescription");
+  const labResults = records.filter(r => r.recordType === "Lab Result");
+
   return (
     <AppLayout title="Medical Records" subtitle="Manage diagnoses, prescriptions, and lab results">
       {/* Actions Bar */}
@@ -138,10 +276,196 @@ const MedicalRecords = () => {
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
-        <Button className="gap-2">
-          <FileText className="w-4 h-4" />
-          New Record
-        </Button>
+        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+          <DialogTrigger asChild>
+            <Button className="gap-2" onClick={handleAdd}>
+              <Plus className="w-4 h-4" />
+              New Record
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{editingRecord ? "Edit Medical Record" : "New Medical Record"}</DialogTitle>
+            </DialogHeader>
+            <div className="grid gap-4 py-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="patient">Patient *</Label>
+                  <Select
+                    value={formData.patientId}
+                    onValueChange={(value) => setFormData({ ...formData, patientId: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select patient" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {patients.map((patient) => (
+                        <SelectItem key={patient.id} value={patient.id}>
+                          {patient.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="doctor">Doctor *</Label>
+                  <Select
+                    value={formData.doctorId}
+                    onValueChange={(value) => setFormData({ ...formData, doctorId: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select doctor" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {doctors.map((doctor) => (
+                        <SelectItem key={doctor.id} value={doctor.id}>
+                          {doctor.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="recordType">Record Type *</Label>
+                  <Select
+                    value={formData.recordType}
+                    onValueChange={(value: "Diagnosis" | "Prescription" | "Lab Result") =>
+                      setFormData({ ...formData, recordType: value })
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Diagnosis">Diagnosis</SelectItem>
+                      <SelectItem value="Prescription">Prescription</SelectItem>
+                      <SelectItem value="Lab Result">Lab Result</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="date">Date *</Label>
+                  <Input
+                    id="date"
+                    type="date"
+                    value={formData.date}
+                    onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              {formData.recordType === "Diagnosis" && (
+                <div className="space-y-2">
+                  <Label htmlFor="diagnosis">Diagnosis *</Label>
+                  <Textarea
+                    id="diagnosis"
+                    placeholder="Enter diagnosis details..."
+                    value={formData.diagnosis}
+                    onChange={(e) => setFormData({ ...formData, diagnosis: e.target.value })}
+                    rows={3}
+                  />
+                </div>
+              )}
+
+              {formData.recordType === "Prescription" && (
+                <>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="medication">Medication *</Label>
+                      <Input
+                        id="medication"
+                        placeholder="e.g., Metformin 500mg"
+                        value={formData.medication}
+                        onChange={(e) => setFormData({ ...formData, medication: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="dosage">Dosage *</Label>
+                      <Input
+                        id="dosage"
+                        placeholder="e.g., 2x daily"
+                        value={formData.dosage}
+                        onChange={(e) => setFormData({ ...formData, dosage: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="startDate">Start Date</Label>
+                      <Input
+                        id="startDate"
+                        type="date"
+                        value={formData.startDate}
+                        onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="endDate">End Date</Label>
+                      <Input
+                        id="endDate"
+                        type="date"
+                        value={formData.endDate}
+                        onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {formData.recordType === "Lab Result" && (
+                <div className="space-y-2">
+                  <Label htmlFor="labResults">Lab Results *</Label>
+                  <Textarea
+                    id="labResults"
+                    placeholder="Enter lab results..."
+                    value={formData.labResults}
+                    onChange={(e) => setFormData({ ...formData, labResults: e.target.value })}
+                    rows={4}
+                  />
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <Label htmlFor="notes">Notes</Label>
+                <Textarea
+                  id="notes"
+                  placeholder="Additional notes..."
+                  value={formData.notes}
+                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                  rows={2}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="status">Status</Label>
+                <Select
+                  value={formData.status}
+                  onValueChange={(value: "Active" | "Completed" | "Archived") =>
+                    setFormData({ ...formData, status: value })
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Active">Active</SelectItem>
+                    <SelectItem value="Completed">Completed</SelectItem>
+                    <SelectItem value="Archived">Archived</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSubmit}>
+                {editingRecord ? "Update" : "Add"} Record
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
 
       {/* Tabs */}
@@ -179,65 +503,143 @@ const MedicalRecords = () => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredRecords.map((record, index) => (
-                <TableRow
-                  key={record.id}
-                  className="animate-slide-up"
-                  style={{ animationDelay: `${index * 30}ms` }}
-                >
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <Avatar className="w-8 h-8">
-                        <AvatarFallback className="bg-primary/10 text-primary text-xs">
-                          {record.patient
-                            .split(" ")
-                            .map((n) => n[0])
-                            .join("")}
-                        </AvatarFallback>
-                      </Avatar>
-                      <span className="font-medium">{record.patient}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className="gap-1">
-                      {getRecordIcon(record.recordType)}
-                      {record.recordType}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell text-muted-foreground">
-                    {record.doctor}
-                  </TableCell>
-                  <TableCell className="font-medium">{record.diagnosis}</TableCell>
-                  <TableCell className="hidden lg:table-cell text-muted-foreground">
-                    {record.date}
-                  </TableCell>
-                  <TableCell>
-                    <span
-                      className={
-                        record.status === "Active" ? "badge-success" : "badge-info"
-                      }
-                    >
-                      {record.status}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="icon" className="w-8 h-8">
-                        <Eye className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="w-8 h-8">
-                        <Download className="w-4 h-4" />
-                      </Button>
-                    </div>
+              {filteredRecords.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                    No records found
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : (
+                filteredRecords.map((record, index) => (
+                  <TableRow
+                    key={record.id}
+                    className="animate-slide-up"
+                    style={{ animationDelay: `${index * 30}ms` }}
+                  >
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <Avatar className="w-8 h-8">
+                          <AvatarFallback className="bg-primary/10 text-primary text-xs">
+                            {record.patientName
+                              .split(" ")
+                              .map((n) => n[0])
+                              .join("")}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="font-medium">{record.patientName}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className="gap-1">
+                        {getRecordIcon(record.recordType)}
+                        {record.recordType}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-muted-foreground">
+                      {record.doctorName}
+                    </TableCell>
+                    <TableCell className="font-medium">
+                      {record.diagnosis || record.medication || record.labResults || "N/A"}
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell text-muted-foreground">
+                      {format(new Date(record.date), "MMM dd, yyyy")}
+                    </TableCell>
+                    <TableCell>
+                      <span
+                        className={
+                          record.status === "Active"
+                            ? "badge-success"
+                            : record.status === "Completed"
+                            ? "badge-info"
+                            : "badge-destructive"
+                        }
+                      >
+                        {record.status}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="w-8 h-8"
+                          onClick={() => handleEdit(record)}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="w-8 h-8 text-destructive"
+                          onClick={() => handleDelete(record)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
         </TabsContent>
 
         <TabsContent value="diagnoses">
-          <p className="text-muted-foreground text-center py-8">Diagnoses records view</p>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Patient</TableHead>
+                <TableHead className="hidden md:table-cell">Doctor</TableHead>
+                <TableHead>Diagnosis</TableHead>
+                <TableHead className="hidden lg:table-cell">Date</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {diagnoses.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                    No diagnoses found
+                  </TableCell>
+                </TableRow>
+              ) : (
+                diagnoses.map((record, index) => (
+                  <TableRow key={record.id} className="animate-slide-up" style={{ animationDelay: `${index * 30}ms` }}>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <Avatar className="w-8 h-8">
+                          <AvatarFallback className="bg-primary/10 text-primary text-xs">
+                            {record.patientName.split(" ").map((n) => n[0]).join("")}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="font-medium">{record.patientName}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-muted-foreground">
+                      {record.doctorName}
+                    </TableCell>
+                    <TableCell className="font-medium">{record.diagnosis}</TableCell>
+                    <TableCell className="hidden lg:table-cell text-muted-foreground">
+                      {format(new Date(record.date), "MMM dd, yyyy")}
+                    </TableCell>
+                    <TableCell>
+                      <span className={record.status === "Active" ? "badge-success" : "badge-info"}>
+                        {record.status}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="icon" className="w-8 h-8" onClick={() => handleEdit(record)}>
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
         </TabsContent>
 
         <TabsContent value="prescriptions">
@@ -250,54 +652,139 @@ const MedicalRecords = () => {
                 <TableHead className="hidden lg:table-cell">Doctor</TableHead>
                 <TableHead>Duration</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {prescriptionsData.map((prescription, index) => (
-                <TableRow
-                  key={prescription.id}
-                  className="animate-slide-up"
-                  style={{ animationDelay: `${index * 30}ms` }}
-                >
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <Avatar className="w-8 h-8">
-                        <AvatarFallback className="bg-primary/10 text-primary text-xs">
-                          {prescription.patient
-                            .split(" ")
-                            .map((n) => n[0])
-                            .join("")}
-                        </AvatarFallback>
-                      </Avatar>
-                      <span className="font-medium">{prescription.patient}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="font-medium">{prescription.medication}</TableCell>
-                  <TableCell className="hidden md:table-cell text-muted-foreground">
-                    {prescription.dosage}
-                  </TableCell>
-                  <TableCell className="hidden lg:table-cell text-muted-foreground">
-                    {prescription.doctor}
-                  </TableCell>
-                  <TableCell>
-                    <div className="text-sm">
-                      <p>{prescription.startDate}</p>
-                      <p className="text-muted-foreground">to {prescription.endDate}</p>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <span className="badge-success">{prescription.status}</span>
+              {prescriptions.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                    No prescriptions found
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : (
+                prescriptions.map((prescription, index) => (
+                  <TableRow key={prescription.id} className="animate-slide-up" style={{ animationDelay: `${index * 30}ms` }}>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <Avatar className="w-8 h-8">
+                          <AvatarFallback className="bg-primary/10 text-primary text-xs">
+                            {prescription.patientName.split(" ").map((n) => n[0]).join("")}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="font-medium">{prescription.patientName}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-medium">{prescription.medication}</TableCell>
+                    <TableCell className="hidden md:table-cell text-muted-foreground">
+                      {prescription.dosage}
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell text-muted-foreground">
+                      {prescription.doctorName}
+                    </TableCell>
+                    <TableCell>
+                      <div className="text-sm">
+                        {prescription.startDate && (
+                          <p>{format(new Date(prescription.startDate), "MMM dd, yyyy")}</p>
+                        )}
+                        {prescription.endDate && (
+                          <p className="text-muted-foreground">to {format(new Date(prescription.endDate), "MMM dd, yyyy")}</p>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="badge-success">{prescription.status}</span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="icon" className="w-8 h-8" onClick={() => handleEdit(prescription)}>
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
         </TabsContent>
 
         <TabsContent value="labs">
-          <p className="text-muted-foreground text-center py-8">Lab results view</p>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Patient</TableHead>
+                <TableHead className="hidden md:table-cell">Doctor</TableHead>
+                <TableHead>Lab Results</TableHead>
+                <TableHead className="hidden lg:table-cell">Date</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {labResults.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                    No lab results found
+                  </TableCell>
+                </TableRow>
+              ) : (
+                labResults.map((record, index) => (
+                  <TableRow key={record.id} className="animate-slide-up" style={{ animationDelay: `${index * 30}ms` }}>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <Avatar className="w-8 h-8">
+                          <AvatarFallback className="bg-primary/10 text-primary text-xs">
+                            {record.patientName.split(" ").map((n) => n[0]).join("")}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="font-medium">{record.patientName}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-muted-foreground">
+                      {record.doctorName}
+                    </TableCell>
+                    <TableCell className="font-medium max-w-md truncate">{record.labResults}</TableCell>
+                    <TableCell className="hidden lg:table-cell text-muted-foreground">
+                      {format(new Date(record.date), "MMM dd, yyyy")}
+                    </TableCell>
+                    <TableCell>
+                      <span className={record.status === "Active" ? "badge-success" : "badge-info"}>
+                        {record.status}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="icon" className="w-8 h-8" onClick={() => handleEdit(record)}>
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
         </TabsContent>
       </Tabs>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete this medical record. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AppLayout>
   );
 };

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,18 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -20,87 +31,38 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, Search, Mail, Phone, Calendar, Star, Clock } from "lucide-react";
-
-const doctorsData = [
-  {
-    id: "D001",
-    name: "Dr. Sarah Wilson",
-    specialization: "Cardiologist",
-    email: "sarah.wilson@hospital.com",
-    phone: "+1 234 567 8901",
-    experience: "12 years",
-    patients: 245,
-    rating: 4.9,
-    availability: "Mon-Fri",
-    status: "Available",
-  },
-  {
-    id: "D002",
-    name: "Dr. Michael Chen",
-    specialization: "Neurologist",
-    email: "michael.chen@hospital.com",
-    phone: "+1 234 567 8902",
-    experience: "8 years",
-    patients: 189,
-    rating: 4.8,
-    availability: "Mon-Thu",
-    status: "Available",
-  },
-  {
-    id: "D003",
-    name: "Dr. James Brown",
-    specialization: "Orthopedic",
-    email: "james.brown@hospital.com",
-    phone: "+1 234 567 8903",
-    experience: "15 years",
-    patients: 312,
-    rating: 4.9,
-    availability: "Tue-Sat",
-    status: "On Leave",
-  },
-  {
-    id: "D004",
-    name: "Dr. Emily Davis",
-    specialization: "Pediatrician",
-    email: "emily.davis@hospital.com",
-    phone: "+1 234 567 8904",
-    experience: "6 years",
-    patients: 156,
-    rating: 4.7,
-    availability: "Mon-Fri",
-    status: "Available",
-  },
-  {
-    id: "D005",
-    name: "Dr. Robert Martinez",
-    specialization: "Dermatologist",
-    email: "robert.martinez@hospital.com",
-    phone: "+1 234 567 8905",
-    experience: "10 years",
-    patients: 203,
-    rating: 4.8,
-    availability: "Wed-Sun",
-    status: "Busy",
-  },
-  {
-    id: "D006",
-    name: "Dr. Jennifer Taylor",
-    specialization: "General Physician",
-    email: "jennifer.taylor@hospital.com",
-    phone: "+1 234 567 8906",
-    experience: "9 years",
-    patients: 278,
-    rating: 4.6,
-    availability: "Mon-Sat",
-    status: "Available",
-  },
-];
+import { Plus, Search, Mail, Phone, Calendar, Star, Clock, Edit, Trash2 } from "lucide-react";
+import { dataService, Doctor } from "@/services/dataService";
+import { useToast } from "@/hooks/use-toast";
 
 const Doctors = () => {
+  const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
+  const [editingDoctor, setEditingDoctor] = useState<Doctor | null>(null);
+  const [formData, setFormData] = useState({
+    name: "",
+    specialization: "",
+    email: "",
+    phone: "",
+    experience: "",
+    availability: "Mon-Fri",
+    status: "Available" as "Available" | "Busy" | "On Leave",
+  });
+  const { toast } = useToast();
 
-  const filteredDoctors = doctorsData.filter(
+  useEffect(() => {
+    loadDoctors();
+  }, []);
+
+  const loadDoctors = () => {
+    const allDoctors = dataService.getDoctors();
+    setDoctors(allDoctors);
+  };
+
+  const filteredDoctors = doctors.filter(
     (doctor) =>
       doctor.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       doctor.specialization.toLowerCase().includes(searchTerm.toLowerCase())
@@ -119,6 +81,105 @@ const Doctors = () => {
     }
   };
 
+  const handleAdd = () => {
+    setEditingDoctor(null);
+    setFormData({
+      name: "",
+      specialization: "",
+      email: "",
+      phone: "",
+      experience: "",
+      availability: "Mon-Fri",
+      status: "Available",
+    });
+    setIsDialogOpen(true);
+  };
+
+  const handleEdit = (doctor: Doctor) => {
+    setEditingDoctor(doctor);
+    setFormData({
+      name: doctor.name,
+      specialization: doctor.specialization,
+      email: doctor.email,
+      phone: doctor.phone,
+      experience: doctor.experience,
+      availability: doctor.availability,
+      status: doctor.status,
+    });
+    setIsDialogOpen(true);
+  };
+
+  const handleDelete = (doctor: Doctor) => {
+    setSelectedDoctor(doctor);
+    setIsDeleteDialogOpen(true);
+  };
+
+  const confirmDelete = () => {
+    if (selectedDoctor) {
+      const success = dataService.deleteDoctor(selectedDoctor.id);
+      if (success) {
+        toast({
+          title: "Success",
+          description: "Doctor deleted successfully",
+        });
+        loadDoctors();
+      } else {
+        toast({
+          title: "Error",
+          description: "Failed to delete doctor",
+          variant: "destructive",
+        });
+      }
+      setIsDeleteDialogOpen(false);
+      setSelectedDoctor(null);
+    }
+  };
+
+  const handleSubmit = () => {
+    if (!formData.name || !formData.specialization || !formData.email || !formData.phone || !formData.experience) {
+      toast({
+        title: "Validation Error",
+        description: "Please fill in all required fields",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    try {
+      if (editingDoctor) {
+        const updated = dataService.updateDoctor(editingDoctor.id, {
+          ...formData,
+          experience: formData.experience,
+        });
+        if (updated) {
+          toast({
+            title: "Success",
+            description: "Doctor updated successfully",
+          });
+          loadDoctors();
+        }
+      } else {
+        dataService.addDoctor({
+          ...formData,
+          experience: formData.experience,
+        });
+        toast({
+          title: "Success",
+          description: "Doctor added successfully",
+        });
+        loadDoctors();
+      }
+      setIsDialogOpen(false);
+      setEditingDoctor(null);
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to save doctor",
+        variant: "destructive",
+      });
+    }
+  };
+
   return (
     <AppLayout title="Doctor Management" subtitle="Manage doctor profiles and schedules">
       {/* Actions Bar */}
@@ -132,58 +193,119 @@ const Doctors = () => {
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
-        <Dialog>
+        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
-            <Button className="gap-2">
+            <Button className="gap-2" onClick={handleAdd}>
               <Plus className="w-4 h-4" />
               Add Doctor
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-lg">
+          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Add New Doctor</DialogTitle>
+              <DialogTitle>{editingDoctor ? "Edit Doctor" : "Add New Doctor"}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="firstName">First Name</Label>
-                  <Input id="firstName" placeholder="John" />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="lastName">Last Name</Label>
-                  <Input id="lastName" placeholder="Doe" />
-                </div>
+              <div className="space-y-2">
+                <Label htmlFor="name">Full Name *</Label>
+                <Input
+                  id="name"
+                  placeholder="Dr. Uwimana Marie Claire"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="specialization">Specialization</Label>
-                <Select>
+                <Label htmlFor="specialization">Specialization *</Label>
+                <Select
+                  value={formData.specialization}
+                  onValueChange={(value) => setFormData({ ...formData, specialization: value })}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Select specialization" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="cardiologist">Cardiologist</SelectItem>
-                    <SelectItem value="neurologist">Neurologist</SelectItem>
-                    <SelectItem value="orthopedic">Orthopedic</SelectItem>
-                    <SelectItem value="pediatrician">Pediatrician</SelectItem>
-                    <SelectItem value="dermatologist">Dermatologist</SelectItem>
-                    <SelectItem value="general">General Physician</SelectItem>
+                    <SelectItem value="Cardiologist">Cardiologist</SelectItem>
+                    <SelectItem value="Neurologist">Neurologist</SelectItem>
+                    <SelectItem value="Orthopedic">Orthopedic</SelectItem>
+                    <SelectItem value="Pediatrician">Pediatrician</SelectItem>
+                    <SelectItem value="Dermatologist">Dermatologist</SelectItem>
+                    <SelectItem value="General Physician">General Physician</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" placeholder="doctor@hospital.com" />
+                <Label htmlFor="email">Email *</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  placeholder="doctor@hospital.com"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="phone">Phone Number</Label>
-                <Input id="phone" placeholder="+1 234 567 8900" />
+                <Label htmlFor="phone">Phone Number *</Label>
+                <Input
+                  id="phone"
+                  placeholder="+1 234 567 8900"
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="experience">Experience (years)</Label>
-                <Input id="experience" type="number" placeholder="5" />
+                <Label htmlFor="experience">Experience *</Label>
+                <Input
+                  id="experience"
+                  placeholder="12 years"
+                  value={formData.experience}
+                  onChange={(e) => setFormData({ ...formData, experience: e.target.value })}
+                />
               </div>
-              <Button className="w-full mt-4">Add Doctor</Button>
+              <div className="space-y-2">
+                <Label htmlFor="availability">Availability</Label>
+                <Select
+                  value={formData.availability}
+                  onValueChange={(value) => setFormData({ ...formData, availability: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Mon-Fri">Mon-Fri</SelectItem>
+                    <SelectItem value="Mon-Thu">Mon-Thu</SelectItem>
+                    <SelectItem value="Tue-Sat">Tue-Sat</SelectItem>
+                    <SelectItem value="Wed-Sun">Wed-Sun</SelectItem>
+                    <SelectItem value="Mon-Sat">Mon-Sat</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="status">Status</Label>
+                <Select
+                  value={formData.status}
+                  onValueChange={(value: "Available" | "Busy" | "On Leave") =>
+                    setFormData({ ...formData, status: value })
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Available">Available</SelectItem>
+                    <SelectItem value="Busy">Busy</SelectItem>
+                    <SelectItem value="On Leave">On Leave</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSubmit}>
+                {editingDoctor ? "Update" : "Add"} Doctor
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       </div>
@@ -245,16 +367,49 @@ const Doctors = () => {
 
               <div className="pt-4 border-t border-border flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">
-                  {doctor.patients} patients treated
+                  {doctor.patients || 0} patients treated
                 </span>
-                <Button variant="outline" size="sm">
-                  View Profile
-                </Button>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleEdit(doctor)}
+                  >
+                    <Edit className="w-4 h-4" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleDelete(doctor)}
+                    className="text-destructive hover:text-destructive"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
               </div>
             </CardContent>
           </Card>
         ))}
       </div>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete doctor {selectedDoctor?.name}. This action cannot be
+              undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AppLayout>
   );
 };
